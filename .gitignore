@@ -1,0 +1,14 @@
+# LaTeX build output (the compiled report is submitted on Blackboard)
+report/*.aux
+report/*.log
+report/*.out
+report/*.bbl
+report/*.blg
+report/*.toc
+report/*.synctex.gz
+report/*.pdf
+
+# Operating system clutter
+.DS_Store
+Thumbs.db
+desktop.ini

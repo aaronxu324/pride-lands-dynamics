@@ -1,0 +1,498 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{../figures/}{figures/}}
+% let large figures sit at the top of a page or on their own page, and keep each figure in its section
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{4pt}
+\setlist{itemsep=2pt,topsep=3pt}
+
+\definecolor{grass}{HTML}{009E73}
+\definecolor{zebra}{HTML}{0072B2}
+\definecolor{lion}{HTML}{E69F00}
+\definecolor{hyena}{HTML}{CC79A7}
+\definecolor{alert}{HTML}{D55E00}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\repo}{\url{https://github.com/aaronxu324/pride-lands-dynamics}}
+
+\begin{document}
+
+%-------------------------------------------------------------------- title page
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+{\LARGE\bfseries The Circle of Life\par}
+\vspace{1.5cm}
+{\large Aaron Xu \quad CID 02615744\par}
+\vspace{0.3cm}
+Modelling and Simulation, Dyson School of Design Engineering\par
+10 December 2026\par
+\vspace{1.2cm}
+\begin{minipage}{0.85\textwidth}
+\small
+\textbf{Code and notebooks.} \repo
+
+\medskip
+\textbf{Summary.} Lions and their prey are modelled as a ladder of five models of increasing complexity. Each stage adds one mechanism and is analysed for fixed points, bifurcations and sensitivity, using hand-verified numerical methods. Enriching the land destabilises lions and herds through a Hopf bifurcation at $k_H=13$, and Serengeti data place real prides just past it ($k\approx15.6$). Adding grass as a third trophic level produces deterministic chaos ($\lambda_1\approx0.007$), so forecasts of lion numbers lose their skill after about a dozen lion cycles. Hyena pressure pushes the herds through a fold bifurcation with hysteresis. They collapse above $h=2.60$ and recover only below $1.79$, and a fast rise in hyenas tips them as early as $h=1.8$ because the lions cannot adjust in time. The hyena model is used to test five restoration strategies and to derive hyena-pressure targets with uncertainty bands. A seasonal extension shows that the populations filter out annual seasons but that seasonality lowers both thresholds. Long droughts can tip the herds permanently, a risk that temporary hyena control removes.
+
+\medskip
+\textbf{Use of generative AI.} Generative AI (Claude Opus 5.5, Anthropic) was used to help develop and test the Wolfram Language code, render figures, and review the report for errors. All derivations, results and conclusions were by the author.
+\end{minipage}
+\end{titlepage}
+
+%-------------------------------------------------------------------- 1
+\section{Context and scope}
+
+Lions are the apex predator of the African savanna and they are declining. The IUCN lists the lion as Vulnerable after an estimated 43\% fall in numbers between 1993 and 2014 \citep{bauer2016}. In the Serengeti, decades of field data link lion numbers to their herds of wildebeest and zebra \citep{fryxell2007,fryxell2022}, and lions share those herds with spotted hyenas, their main competitor \citep{periquet2015review}.
+
+Predator-prey models are a natural tool for this kind of question. They are cheap to explore, they expose thresholds that are hard to see in noisy field counts, and they let interventions be tested before anyone moves a lion or culls a hyena. They are also known to misbehave in instructive ways. Simple models can oscillate, flip between alternative states or become chaotic \citep{rosenzweig1971,may1977,hastings1991}, and each of these behaviours changes what a manager can and cannot do.
+
+\textit{The Lion King} tells the same story in a simpler form. Mufasa's circle of life is a food chain in which grass feeds the antelope and the antelope feed the lions. Scar lets hyenas into the Pride Lands, the herds disappear, and the land stays barren until Simba returns. This report asks three questions about that circle.
+
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+\item Under what conditions can lions and herds coexist stably, and what destabilises them?
+\item Does adding the grass level make the system unpredictable?
+\item How can an outside threat such as Scar's hyenas collapse the system, how do seasons and droughts change that risk, and which interventions would restore it?
+\end{enumerate}
+
+\paragraph{System boundary.} The Pride Lands are treated as one well-mixed area with three trophic levels (grass $g$, herds $z$, lions $l$) and hyenas as an external pressure $h$ (Fig.~\ref{fig:system}). Humans, migration and individual behaviour are left outside the boundary, and seasons enter only in the last model. The likely effects of what is left out are discussed in Section~\ref{sec:discussion}.
+
+\paragraph{Approach.} Following the course method \citep{course2026,danby1997}, the work starts from the smallest meaningful model and adds one mechanism per stage. Each new assumption is motivated by a failure of an earlier stage (Fig.~\ref{fig:system}b). Every stage is nondimensionalised, its fixed points and bifurcations are found analytically where possible, and the results are checked numerically and with ensembles.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.50\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.88, transform shape,
+  box/.style={rectangle, rounded corners=3pt, draw=#1, very thick, fill=#1!12, minimum width=2.3cm, minimum height=0.9cm, align=center, font=\small},
+  arr/.style={-{Latex[length=2.5mm]}, thick}]
+\node[box=grass] (g) at (0,0) {Grass $g$\\[-1pt]\scriptsize logistic regrowth};
+\node[box=zebra] (z) at (0,2.1) {Herds $z$\\[-1pt]\scriptsize zebra, wildebeest};
+\node[box=lion] (l) at (0,4.2) {Lions $l$\\[-1pt]\scriptsize prides};
+\node[box=hyena, dashed] (h) at (3.4,3.15) {Hyenas $h$\\[-1pt]\scriptsize set by Scar};
+\draw[arr, grass] (g) -- node[left, font=\scriptsize, text=black] {grazing, type II} (z);
+\draw[arr, zebra] (z) -- node[left, font=\scriptsize, text=black] {hunting, type II} (l);
+\draw[arr, hyena, dashed] (z.east) to[bend right=15] node[below right, font=\scriptsize, text=black, pos=0.55] {type III} (h.south);
+\draw[arr, lion, densely dotted] (l.west) to[out=200, in=160, looseness=1.1] node[left, font=\scriptsize, text=black, align=right] {death returns\\nutrients} (g.west);
+\end{tikzpicture}
+\caption{Food web. Arrows point from food to consumer.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.47\textwidth}
+\centering
+\small
+\begin{tabular}{@{}lp{4.4cm}@{}}
+\toprule
+Model & Adds \\
+\midrule
+M1 & herds and lions, Lotka-Volterra \\
+M2 & herd carrying capacity, lion satiation \\
+M3 & grass as a living third level \\
+M4 & Scar's hyenas, interventions \\
+M5 & seasons and droughts \\
+\bottomrule
+\end{tabular}
+\vspace{0.6cm}
+\caption{Model ladder. M3 and M4 both build on M2, and M5 builds on M4.}
+\end{subfigure}
+\caption{The Pride Lands system and the five-stage modelling approach. The dotted recycling loop closes the circle of life but is not modelled explicitly.}
+\label{fig:system}
+\end{figure}
+
+%-------------------------------------------------------------------- 2
+\section{Methods}
+\label{sec:methods}
+
+\paragraph{Tools.} All models were built in Wolfram Language (Mathematica 15). Each model has its own notebook (Appendix~\ref{app:notebooks}) and shares a set-up file for colours, figure style and export.
+
+\paragraph{Numerical integration.} Three integrators were written and tested before being used on any ecology. These were explicit Euler, classical fourth-order Runge-Kutta (RK4) and adaptive Runge-Kutta-Fehlberg 4(5) \citep{fehlberg1969}. They were tested on the Lotka-Volterra model of Section~\ref{sec:m1}, which conserves a quantity $H$ exactly, so any drift in $H$ is numerical error. Over 50 time units Euler with step $\Delta\tau=0.01$ drifts by 8.4\% and turns the closed cycle into a growing spiral. RK4 with a step ten times larger drifts by $1.0\times10^{-6}$, and RKF45 at tolerance $10^{-8}$ by $1.5\times10^{-7}$ (Fig.~\ref{fig:solvers}). The cost is counted in evaluations of the right-hand side, which dominate the run time. Euler used 5000, RK4 2000 and RKF45 2838, so the accurate methods were also the cheaper ones. Fitted convergence slopes of 1.01 and 4.01 confirm the theoretical orders. Production runs therefore use Wolfram's adaptive \texttt{NDSolve} with precision goals of 8 to 10 digits. One run of every model is repeated with the hand-written RKF45, and the two agree to within $3\times10^{-6}$ in every case. Three numerical pitfalls met along the way are recorded in Appendix~\ref{app:lessons}.
+
+\paragraph{Modelling choices.} Three choices shape everything that follows. First, the models are deterministic and well-mixed. With tens of thousands of herd animals and hundreds of lions this is reasonable for the bulk dynamics, but it fails near extinction, which is handled with an explicit quasi-extinction threshold. Second, the shape of each feeding response is chosen from the animals' behaviour rather than for mathematical convenience. Mass action is used only in the baseline, a saturating type II response for lions and grazers that spend time handling food \citep{holling1959}, and a sigmoidal type III response for hyenas that switch away from scarce prey. Third, measured Serengeti values are used where they exist \citep{fryxell2007}. Elsewhere, representative values are used and their influence is tested with ensembles rather than hidden.
+
+\paragraph{Nondimensionalisation.} Every model was rescaled before analysis. Time is measured in units of the fastest-growing population's growth time, and each population against the density at which the next level's response saturates. Each scaling was checked symbolically by substituting it into the dimensional equations and simplifying. Fewer parameter groups make the bifurcation structure visible and let a single analysis cover any choice of units.
+
+\paragraph{Analysis toolkit.} Fixed points were found symbolically and classified through the Jacobian (trace and determinant in 2D, eigenvalues in 3D). Bifurcation diagrams combine analytic equilibrium branches with simulated limit-cycle extremes. Chaos is diagnosed with the largest Lyapunov exponent, computed by carrying a tangent vector along the trajectory and renormalising it every 10 time units \citep{benettin1980,benettin1980b}. Hysteresis is exposed by parameter sweeps in both directions, with each run starting from the end state of the previous one. Sensitivity to parameters and initial conditions is tested with ensembles of 20 to 500 members, drawn uniformly within stated ranges from fixed random seeds so that every figure can be reproduced exactly. Members are classified from the analytic stability conditions rather than by eye or from a finite simulation, which can mistake a slow transient for a cycle.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig00_solver_drift}\caption{Drift of the conserved quantity.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig00_solver_order}\caption{Global error against step size.}\end{subfigure}
+\par\medskip
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig00_solver_cost}\caption{Error against cost.}\end{subfigure}
+\caption{Verification of the hand-written integrators on a problem with an exact answer. Euler's error grows steadily and would invent a population boom that does not exist. For any error below about $10^{-3}$, RK4 and RKF45 need orders of magnitude fewer evaluations of the right-hand side than Euler.}
+\label{fig:solvers}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\small
+\caption{Dimensionless groups and the values used. Dimensional values from \citet{fryxell2007} anchor the time scale and the enrichment $k$. Their herd growth curve is theta-logistic, so its carrying capacity and maximum growth rate serve here as scales for a logistic model. Other values are representative choices, and their uncertainty is explored with ensembles. Dimensional symbols are the lions' search rate $a$, handling time per kill $T$, herd carrying capacity $K$, conversion efficiency of kills into lions $\eta$, lion death rate $m$, maximum kill rate per hyena $c$, hyena density $N$ and the herd density $Z_0$ at which hyenas switch on.}
+\label{tab:params}
+\begin{tabularx}{\textwidth}{@{}l Y l l@{}}
+\toprule
+Symbol & Meaning & Value & Source \\
+\midrule
+$r$ & maximum herd growth rate & $2.884\times10^{-4}$ day$^{-1}$ (0.105 yr$^{-1}$) & \citet{fryxell2007} \\
+$\tau=rt$ & dimensionless time, $1/r\approx9.5$ years (M3 scales time by the grass regrowth rate instead) & & \\
+$\alpha=m/r$ & lion death rate over herd growth rate (M1, the same group as $d$) & 1 & representative \\
+$k=aTK$ & enrichment, carrying capacity over half-saturation density & 10 (M4, M5), swept 0 to 30 & 15.6 from Serengeti data \\
+$b=\eta/(Tr)$ & maximum lion birth rate over herd growth rate & 0.7 & representative \\
+$d=m/r$ & lion death rate over herd growth rate & 0.6 & representative \\
+$a_1,a_2,b_2,d_1,d_2$ & food-chain parameters (M3) & 5, 0.1, 2, 0.4, 0.01 & \citet{hastings1991} \\
+$b_1$ & grassland enrichment (M3) & swept 2 to 3.2 & \citet{hastings1991} \\
+$h=aTcN/r$ & hyena pressure (M4) & swept 0 to 3 & control parameter \\
+$e=aTZ_0$ & herd density at which hyenas switch on (M4) & 1 & representative \\
+$\varepsilon$, $P$ & seasonal amplitude and period of $k(\tau)$ (M5) & 0 to 0.8, 1 year and up & swept \\
+$\delta$, $D$ & drought depth (fractional drop in $k$) and duration (M5) & 0 to 0.7, 2.4 to 114 years & swept \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%-------------------------------------------------------------------- 3
+\section{M1. Lotka-Volterra, the smallest meaningful model}
+\label{sec:m1}
+
+Herds grow exponentially at rate $r$, lions kill at a rate proportional to encounters ($aZL$), each kill converts into lions with efficiency $\eta$, and lions die at rate $m$. Taking the herds' growth time $1/r$ as the characteristic time and scaling each population by the density at which the other breaks even,
+\begin{equation}
+\tau=rt,\quad Z=\frac{m}{\eta a}z,\quad L=\frac{r}{a}l
+\qquad\Longrightarrow\qquad
+\frac{\mathrm{d}z}{\mathrm{d}\tau}=z(1-l),\qquad \frac{\mathrm{d}l}{\mathrm{d}\tau}=\alpha l(z-1).
+\label{eq:lv}
+\end{equation}
+Four parameters collapse into one, $\alpha=m/r$. With the Serengeti wildebeest growth rate \citep{fryxell2007}, one unit of $\tau$ is about 9.5 years.
+
+The origin is a saddle (eigenvalues $1$ and $-\alpha$), so herds alone explode and lions alone die out. The coexistence point $(1,1)$ has eigenvalues $\pm i\sqrt{\alpha}$. Linearisation cannot decide its stability, but $H=\alpha(z-\ln z)+(l-\ln l)$ is conserved exactly ($\mathrm{d}H/\mathrm{d}\tau=0$, verified symbolically), so every orbit is closed (Fig.~\ref{fig:lv}). Small cycles have period $2\pi/\sqrt{\alpha}\approx6.3$, about 60 years, and lion peaks lag herd peaks by a quarter cycle. Larger cycles are slower, with the period rising to 8.3 for the orbit through $(z,l)=(4.3,1)$, because the populations spend long stretches close to zero.
+
+The model fails in three ways. Its cycles are neutral, so the amplitude is set forever by the starting state, and an ensemble of 40 nearby starts never reconverges. Any small change to the equations destroys the closed orbits, so the model is structurally unstable. Finally, herds without lions grow without limit, and lions never get full.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.40\textwidth}\includegraphics[width=\textwidth]{fig01_lv_phase}\caption{Closed orbits (level curves of $H$).}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.52\textwidth}\includegraphics[width=\textwidth]{fig01_lv_timeseries}\caption{Herds lead, lions follow.}\end{subfigure}
+\caption{M1, Lotka-Volterra with $\alpha=1$. Black marks the centre and red the saddle at the origin.}
+\label{fig:lv}
+\end{figure}
+
+%-------------------------------------------------------------------- 4
+\section{M2. Carrying capacity and satiated lions}
+\label{sec:m2}
+
+Two assumptions fix M1. Grass limits herds to a carrying capacity $K$, and each kill costs a lion a handling time $T$ for the chase, the meal and digestion. The lions' kill rate therefore saturates \citep{holling1959}. Scaling herds by the lions' half-saturation density, $z=aTZ$, and lions as $l=aL/r$ gives the Rosenzweig-MacArthur model
+\begin{equation}
+\frac{\mathrm{d}z}{\mathrm{d}\tau}=z\Big(1-\frac{z}{k}\Big)-\frac{zl}{1+z},\qquad
+\frac{\mathrm{d}l}{\mathrm{d}\tau}=l\Big(\frac{bz}{1+z}-d\Big),
+\label{eq:rm}
+\end{equation}
+with three groups (Table~\ref{tab:params}). $k=aTK$ measures the enrichment of the land, $b$ the lions' maximum birth rate and $d$ their death rate, both relative to herd growth. The herd nullcline $l=(1+z)(1-z/k)$ is a hump, and the lion nullcline is the vertical line $z=z^*$. Most of the behaviour of the model follows from where the line cuts the hump.
+
+\paragraph{Fixed points and bifurcations.} Lions can only persist where $bz/(1+z)=d$, so coexistence sits at $z^*=d/(b-d)$ and $l^*=(1+z^*)(1-z^*/k)$. Two bifurcations follow analytically.
+\begin{itemize}
+\item \textbf{Transcritical at $k=z^*$.} Below it the land cannot feed lions. Above it lions invade and take over the stability of the lion-free state.
+\item \textbf{Hopf at $k_H=(b+d)/(b-d)$.} At coexistence the determinant of the Jacobian is positive and the trace is $z^*(k-1-2z^*)/\big(k(1+z^*)\big)$. Stability is lost when the trace changes sign, which is exactly when the hump of the herd nullcline passes the lion nullcline.
+\end{itemize}
+With $b=0.7$ and $d=0.6$, lions invade at $k=6$ and cycles begin at $k_H=13$. The eigenvalues confirm this, at $-0.129\pm0.133i$ for $k=10$, $\pm0.215i$ at $k=13$ and $+0.080\pm0.217i$ for $k=16$. The three regimes are shown in Fig.~\ref{fig:rmregimes}.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig02_rm_regimes}
+\caption{M2 phase portraits. Grey streamlines show the flow, blue is the herd nullcline, orange the lion nullcline and black one trajectory. Left, $k<z^*$ and lions die out. Centre, $z^*<k<k_H$ and the system settles into stable coexistence after one heavily damped swing. Right, $k>k_H$ and the trajectory winds out onto a limit cycle.}
+\label{fig:rmregimes}
+\end{figure}
+
+\paragraph{The paradox of enrichment.} Fig.~\ref{fig:rmbif} combines the equilibrium branches with the simulated extremes of the limit cycle. Past $k_H$ the cycle grows quickly. At $k=30$ the herds' low point is $6\times10^{-6}$, far below any viable population, so in reality a random event would finish them off. Making the land richer destabilises the community, as \citet{rosenzweig1971} predicted.
+
+The Serengeti data place the real system close to this boundary. With the measured search rate, handling time and carrying capacity \citep{fryxell2007}, solitary lions would give $k\approx84$, deep in the unstable regime. Lions share each kill within a pride of 6.3 adults, which divides the effective attack rate by the pride size and gives $k\approx15.6$, just past $k_H=13$. Stable coexistence ($z^*<k<k_H$) needs prides of about 8 to 24 lions, so the observed prides sit at the edge of the stable range. This matches the conclusion of \citet{fryxell2007} that grouping is what keeps lions and wildebeest close to stability. The scaling can also be reversed to give real densities. With the pride-level search rate and handling time, one unit of $z$ is about 3.2 wildebeest per km$^2$, so $z^*=6$ corresponds to roughly 19 wildebeest per km$^2$, 39\% of the measured carrying capacity of 49.6 per km$^2$. The same reversal puts the lions at only about 0.004 per km$^2$ for $k=10$. That figure rests on the representative $b$ and $d$, so lion densities are best read as relative.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig02_rm_bif_herds}\caption{Herds.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig02_rm_bif_lions}\caption{Lions.}\end{subfigure}
+\caption{M2 bifurcation diagrams against enrichment $k$. Solid lines are stable, dashed unstable, and thick curves the limit-cycle extremes. The cycle is born with zero size at the Hopf point $k_H=13$ and widens like $\sqrt{k-k_H}$. The grey line marks the Serengeti estimate for lions hunting in prides.}
+\label{fig:rmbif}
+\end{figure}
+
+\paragraph{Time scales.} At $k=10$ disturbances decay with an e-folding time of 7.8 units of $\tau$, about 74 years. The oscillation period at the Hopf point is $2\pi/0.215=29$ units, about 280 years. These slow time scales mean that one observed decade of a lion population says little about its long-run state.
+
+\paragraph{Sensitivity.} An ensemble of 150 members at $k=12$ perturbed $k$, $b$ and $d$ independently by up to $\pm10\%$. Classified exactly from $z^*$ and $k_H$, 61 members (41\%) cycle, 57 (38\%) settle to steady coexistence and 32 (21\%) lose their lions (Fig.~\ref{fig:rmens}). The outcome is set almost entirely by the lions' surplus $b-d$, nominally only 0.1. A 10\% error in either rate can flip the prediction, so lion demography matters more than the state of the grass. In contrast, 30 random starting states at $k=16$ all converge onto the same cycle. The limit cycle is a robust attractor, unlike the neutral cycles of M1. The hand-written RKF45 agrees with the \texttt{NDSolve} trajectory at $k=16$ to within $2.3\times10^{-6}$, confirming that the cycle is not a numerical artefact.
+
+The paradox has a practical side. Artificial water points and supplementary grazing are common in managed parks, and both raise the carrying capacity. In this model they also push the system towards $k_H$, trading a steady population for one that swings between plenty and near-extinction.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.38\textwidth}\includegraphics[width=\textwidth]{fig02_rm_ensemble}\caption{Outcomes of 150 members.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.58\textwidth}\includegraphics[width=\textwidth]{fig02_rm_ensemble_scatter}\caption{The lions' surplus $b-d$ decides the outcome.}\end{subfigure}
+\caption{M2 parameter ensemble near the Hopf point ($k=12$, each parameter within $\pm10\%$).}
+\label{fig:rmens}
+\end{figure}
+
+A two-dimensional model can do no more than settle or cycle. By the Poincar\'e-Bendixson theorem \citep{strogatz2015}, chaos needs a third dimension, which the grass provides.
+
+%-------------------------------------------------------------------- 5
+\section{M3. The circle of life: grass, herds, lions and chaos}
+\label{sec:m3}
+
+Grass becomes a population $g$ that regrows logistically and is grazed with a saturating response. Grass, herds and lions keep the letters $g$, $z$ and $l$ used in the rest of the report, where \citet{hastings1991} write $x$, $y$ and $z$. Time is scaled by the grass regrowth rate instead of the herds' growth rate, so one unit of $\tau$ is much shorter here than in the other models. Scaling each level by the standing crop of grass gives
+\begin{equation}
+\dot g=g(1-g)-\frac{a_1gz}{1+b_1g},\qquad
+\dot z=\frac{a_1gz}{1+b_1g}-\frac{a_2zl}{1+b_2z}-d_1z,\qquad
+\dot l=\frac{a_2zl}{1+b_2z}-d_2l.
+\label{eq:hp}
+\end{equation}
+The scaling was verified symbolically, reducing ten parameters to six. The standard values (Table~\ref{tab:params}) describe a generic three-level chain, so the mapping onto the savanna is qualitative. With $d_2\ll d_1$ the lions are the slowest level of the chain. As with $k$ in M2, $b_1$ measures the enrichment of the grassland.
+
+\paragraph{Equilibria and the attractor.} At $b_1=3$ there are four equilibria, and all are unstable. Bare ground and grass alone are saddles, grass with herds but no lions is unstable to invasion by lions, and the full coexistence point $(g,z,l)=(0.82, 0.125, 9.81)$ has eigenvalues $-0.61$ and $0.039\pm0.075i$. The coexistence point is a saddle-focus, so trajectories spiral away from it in one plane and are pulled back along another direction. This stretching and folding produces the teacup-shaped strange attractor of Fig.~\ref{fig:hpatt}. Fast grass and herd oscillations ride on a slow lion cycle, and no lion cycle exactly repeats another. The two time scales come from $d_2\ll d_1$. Herds boom and crash within a few time units as grass recovers, while lion numbers rise and fall over about 130 units. Taking the lion death rate of M2 for $d_2$ makes one unit of time about 58 days, so a lion cycle lasts about 21 years. Successive lion maxima fall on thin curves in Fig.~\ref{fig:hpatt}b instead of filling the plane. The flow therefore behaves like a one-dimensional map with a fold, the same stretch-and-fold mechanism as the logistic map and the Lorenz system from the course.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.42\textwidth}\includegraphics[width=\textwidth]{fig03_hp_attractor}\caption{Strange attractor, $b_1=3$.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.40\textwidth}\includegraphics[width=\textwidth]{fig03_hp_returnmap}\caption{Successive lion maxima.}\end{subfigure}
+\par\medskip
+\begin{subfigure}[b]{\textwidth}\includegraphics[width=\textwidth]{fig03_hp_timeseries}\caption{Time series on the attractor (scaled for display).}\end{subfigure}
+\caption{M3 at $b_1=3$. Lion peaks only occur in two bands, near 8 to 9 and 10.2 to 10.5, so the return map appears as three separate arcs. Each arc is a thin curve, so the three-dimensional flow behaves like a one-dimensional map with a fold, the signature of low-dimensional deterministic chaos.}
+\label{fig:hpatt}
+\end{figure}
+
+\paragraph{Route to chaos.} Lions peak whenever herds fall through $z_c=d_2/(a_2-b_2d_2)$, where the lions' net growth changes sign. Recording every such peak after a transient gives the bifurcation diagram of Fig.~\ref{fig:hpbif}. At $b_1=2$ the chain is steady. A Hopf bifurcation near $b_1\approx2.1$ creates a single lion cycle, which then period-doubles. From about $b_1\approx2.4$ the peaks spread into chaotic bands, interrupted by periodic windows.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.9\textwidth]{fig03_hp_bifurcation}
+\caption{M3 bifurcation diagram, successive lion maxima against grassland enrichment $b_1$ (241 values of $b_1$, maxima recorded for 2000 time units after a transient of 3000).}
+\label{fig:hpbif}
+\end{figure}
+
+\paragraph{Lyapunov exponent.} The largest Lyapunov exponent converges to $\lambda_1\approx+0.007$ at $b_1=3$, to zero on the limit cycle at $b_1=2.2$ and to $-0.017$ at the steady state for $b_1=2$ (Fig.~\ref{fig:hplyap}). The chaotic value is only known to about 5\%. Two runs of the same 20{,}000-unit average, which differed only in the order of the variables inside the solver, gave 0.0069 and 0.0066, because round-off differences are themselves amplified by the chaos. Across the sweep, $\lambda_1$ alternates between positive values and zero, matching the chaotic bands and windows of Fig.~\ref{fig:hpbif}. Chaos here is not a single regime but an interleaving of chaotic and periodic behaviour, so a small change in grassland productivity can switch the system between predictable cycles and chaos.
+
+Chaos in this context is not randomness. The equations contain no noise, the populations stay within fixed bounds, and every run traces the same attractor. The ability to say which lion cycle will be large and which small is lost. For a reserve manager this changes the question that can be answered. ``How many lions will there be in a hundred years?'' cannot be answered. ``How low can lion numbers fall?'' and ``how often do herd crashes happen?'' can, because they are properties of the attractor.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig03_hp_lyap_convergence}\caption{Running estimates converge.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig03_hp_lyap_b1}\caption{$\lambda_1$ across the sweep.}\end{subfigure}
+\caption{Largest Lyapunov exponent of M3. Positive values mean chaos.}
+\label{fig:hplyap}
+\end{figure}
+
+\paragraph{Predictability.} Twenty worlds starting within $10^{-6}$ of each other separate exponentially at the measured rate and are spread over the whole attractor by $\tau\approx1800$ (Fig.~\ref{fig:hpdiv}). Recomputing one trajectory at tolerances $10^{-6}$ and $10^{-12}$ gives the same divergence, so numerical error behaves exactly like a tiny measurement error. A forecast with a starting error of $10^{-6}$ loses all skill after about $\ln(0.1/10^{-6})/\lambda_1\approx1750$ time units, roughly thirteen slow lion cycles or 280 years. A realistic census error of 1\% in lion density grows tenfold in about 350 units, roughly 55 years. Beyond that horizon only statistics of the attractor are predictable. This is still useful, because the attractor's bounds, such as the lowest lion numbers it reaches, are the same in every run.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.68\textwidth]{fig03_hp_divergence}
+\caption{Sensitivity of M3 to initial conditions and to solver tolerance. Both grow at the rate $\lambda_1$, shown by the dashed line, until they saturate at the size of the attractor.}
+\label{fig:hpdiv}
+\end{figure}
+
+%-------------------------------------------------------------------- 6
+\section{M4. Scar's hyenas: catastrophe and interventions}
+\label{sec:m4}
+
+\paragraph{Model.} Spotted hyenas compete with lions for the same herds \citep{periquet2015review} and change their foraging strategy in response to lions \citep{periquet2015switch}. A predator that turns to other food when its main prey is scarce has a sigmoidal (type III) kill rate \citep{holling1959}, here $cZ^2/(Z_0^2+Z^2)$ per hyena. Hyena numbers are set by Scar rather than by the herds, so they enter as a control parameter. Adding this term to M2 gives
+\begin{equation}
+\frac{\mathrm{d}z}{\mathrm{d}\tau}=z\Big(1-\frac{z}{k}\Big)-\frac{zl}{1+z}-\frac{hz^2}{e^2+z^2},\qquad
+\frac{\mathrm{d}l}{\mathrm{d}\tau}=l\Big(\frac{bz}{1+z}-d\Big),
+\label{eq:hy}
+\end{equation}
+with hyena pressure $h=aTcN/r$ and switching density $e=aTZ_0$. M4 and M5 use $k=10$, inside the stable range of M2, so that every change comes from the hyenas rather than from the paradox of enrichment. Lions falling below a density of 0.01 are treated as extinct, because a handful of animals cannot rebuild a population. Recovery then needs reintroduction, which is Simba's return.
+
+\paragraph{Lions buffer the herds, then vanish.} While lions exist, the lion nullcline pins the herds at $z^*=6$ for any $h$, and the lions absorb the hyena pressure instead. Lion density falls linearly and reaches zero at $h_L=2.47$ in a transcritical bifurcation. Herd counts give no warning while this happens.
+
+\paragraph{The hyena trap.} Without lions the herds obey the insect-outbreak equation of \citet{ludwig1978}. Equilibria satisfy $h_{\text{eq}}(z)=(1-z/k)(e^2+z^2)/z=h$. Branches on which $h_{\text{eq}}$ falls with $z$ are stable, and the folds sit where $h_{\text{eq}}'(z)=0$, which reduces to $2z^3-kz^2+e^2k=0$. For $k=10$ and $e=1$ the herds collapse when $h$ exceeds $h_{\text{up}}=2.60$ and recover only when it falls below $h_{\text{down}}=1.79$ (Fig.~\ref{fig:hyfold}a). Solving the fold condition for $k$ and substituting into $h_{\text{eq}}$ gives the fold curves in parametric form, $k=2z^3/(z^2-1)$ and $h=(1+z^2)^2/(2z^3)$ for $z>1$ (Appendix~\ref{app:derivations}). They meet in a cusp at $k=3\sqrt3\approx5.2$ (Fig.~\ref{fig:hyfold}b). The Pride Lands sit well inside the bistable region, with a healthy and a barren state for the same hyena pressure \citep{may1977,noymeir1975}. Enrichment appears again here. Land poorer than the cusp ($k<3\sqrt3\,e$) responds smoothly to hyenas and cannot flip, so the productivity that makes the Pride Lands rich is also what makes the catastrophe possible.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig04_hy_scurve}\caption{Equilibria against hyena pressure.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig04_hy_cusp}\caption{Fold curves and the cusp ($e=1$).}\end{subfigure}
+\caption{M4 catastrophe structure. Dashed branches are unstable. With lions present, herds sit at $z^*$ (orange) until the lions are lost at $h_L$.}
+\label{fig:hyfold}
+\end{figure}
+
+\paragraph{Hysteresis.} Raising $h$ in small steps and then lowering it, each run continuing from where the last ended, reproduces the loop (Fig.~\ref{fig:hyhyst}a). The herds crash at $h=2.625$ on the way up and recover only at $h=1.775$ on the way down, and the lions never return. Undoing the cause does not undo the effect.
+
+\paragraph{Basins of attraction.} At $h=2.2$ both states are stable, separated by the stable manifold of a saddle at $z=2.57$ (Fig.~\ref{fig:hyhyst}b). This boundary gives two practical predictions. Restocking only works if it lifts herds above the saddle density, which sets a minimum target. A release of lions denser than about $l=0.7$ eats the herds down into the hyena trap, which sets a maximum for any single release.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.52\textwidth}\includegraphics[width=\textwidth]{fig04_hy_hysteresis}\caption{Hysteresis loop of the full model.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.44\textwidth}\includegraphics[width=\textwidth]{fig04_hy_basins.png}\caption{Basins at $h=2.2$.}\end{subfigure}
+\caption{(a) Herd density while hyena pressure is raised (red) and lowered (blue), with lions dashed. (b) Blue starts recover to the healthy state and orange starts collapse. The black curve is the separatrix.}
+\label{fig:hyhyst}
+\end{figure}
+
+\paragraph{Scar's reign and Simba's return.} Five restoration strategies were simulated after Scar raises $h$ from 1 to 2.9 (Fig.~\ref{fig:hyscen}). Each reaches a different end state.
+\begin{itemize}
+\item \textbf{A}, hyenas cut to $h=2.2$. Herds stay barren at $z=0.57$, because the cut stops above $h_{\text{down}}$.
+\item \textbf{B}, hyenas cut to $h=1.5$. Herds recover within 12 time units (about 116 years) to $z=8.2$, but lions never return.
+\item \textbf{C}, as B with lions reintroduced. Herds and lions both return ($z=6.0$, $l=1.1$), though with fewer lions than before Scar ($l=1.7$) because $h$ stays at 1.5.
+\item \textbf{D}, $h=2.2$, herds restocked to $z=4$, then lions reintroduced. Recovery succeeds without the large hyena cut ($z=6.0$, $l=0.30$).
+\item \textbf{E}, as D but releasing a large pride ($l=1.5$) at once. The herds collapse again.
+\end{itemize}
+Once lions fall below the quasi-extinction level, removing hyenas restores the herds but not the predator (B and C). In E the large release puts the state above the separatrix of Fig.~\ref{fig:hyhyst}b, and the lions starve once they have eaten the herds into the trap. Collapse and recovery each play out over about a century.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig04_hy_scenarios}
+\caption{Five restoration strategies after Scar's reign (shaded). Blue is herds, orange lions. One unit of $\tau$ is about 9.5 years.}
+\label{fig:hyscen}
+\end{figure}
+
+\paragraph{How fast Scar acts.} The thresholds $h_L$ and $h_{\text{up}}$ belong to equilibria, so they only apply if hyena pressure changes slowly enough for the populations to follow. In the scenarios above the herds fall below $z=3$ only 10 units (94 years) after Scar's rise begins, when $h$ has reached just 1.94 and lions are still present. Lions are the slow part of the system. Their net growth rate changes only slowly with herd density near $z^*$, so after a fast rise in $h$ too many lions remain, and lions and hyenas together drive the herds below the saddle. Stopping Scar's rise at a range of levels and holding it there shows the effect (Fig.~\ref{fig:hyrate}). At Scar's speed the lions are lost whenever the rise stops at $h\ge1.65$ and the herds collapse from $h\ge1.8$, well below $h_L=2.47$ and $h_{\text{up}}=2.60$. A rise ten times slower moves both points to 2.4, and only a rise a hundred times slower recovers the equilibrium thresholds. They also return at Scar's speed if lion births and deaths are both ten times faster ($b=7$, $d=6$), which leaves $z^*$, $k_H$ and $h_L$ unchanged. This is rate-induced tipping. The equilibrium thresholds are upper bounds, and how fast hyena numbers grow matters as much as how high they go.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.6\textwidth]{fig04_hy_rate}
+\caption{Rate-induced tipping. Scar's rise is stopped at the level on the horizontal axis and held for 400 units of $\tau$, at three speeds. Grey is the lion-free equilibrium curve and orange the coexistence state $z=z^*$. At Scar's speed the herds collapse from $h=1.8$, far below the fold at $h_{\text{up}}$.}
+\label{fig:hyrate}
+\end{figure}
+
+\paragraph{Early warning and uncertainty.} Near each threshold the healthy state recovers ever more slowly from small knocks (Fig.~\ref{fig:hywarn}a). Below $h_L$ herds and lions return together, and at $h=2.3$ disturbances take 11 times longer to decay than at $h=1$. Once the lions are gone the herds alone still recover quickly until $h$ comes close to $h_{\text{up}}$. This critical slowing down is the generic early-warning signal of a tipping point \citep{scheffer2009}, and here the lions give the earlier warning. In practice it could be read from how fast lion counts bounce back after a drought. A 500-member ensemble ($k$ and $e$ within $\pm10\%$, $b$ and $d$ within $\pm5\%$) turns the thresholds into planning bands (Fig.~\ref{fig:hywarn}b). The 5 to 95\% range is 2.40 to 2.81 for collapse ($h_{\text{up}}$) and 1.64 to 1.92 for recovery ($h_{\text{down}}$). The lion threshold is far less certain, at 1.13 to 2.78, because $z^*=d/(b-d)$ depends on a small difference. Lions are viable at all in only 449 of the 500 members, because a 5\% error in $b$ or $d$ can shrink $b-d$ enough to push $z^*$ above $k$. Every member still has both folds, so the hysteresis survives the parameter uncertainty, and the recovery band lies entirely below the collapse band.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig04_hy_warning}\caption{Return time of the healthy state.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig04_hy_thresholds}\caption{Ensemble of thresholds.}\end{subfigure}
+\caption{(a) Return time of the healthy state. Black is the joint herd-lion state below $h_L$, blue the herds alone after the lions are lost, and orange dashed the decay of a few lions added back. (b) Distribution of the three thresholds across 500 ensemble members.}
+\label{fig:hywarn}
+\end{figure}
+
+%-------------------------------------------------------------------- M5
+\section{M5. Winter is coming: seasons and droughts}
+\label{sec:m5}
+
+The enrichment of M4 is made time dependent, either as seasons, $k(\tau)=k_0\big(1+\varepsilon\sin(2\pi\tau/P)\big)$, or as a drought in which $k$ drops by a fraction $\delta$ for a duration $D$. Everything else in \eqref{eq:hy} is unchanged, with $k_0=10$.
+
+\paragraph{Time scales decide the response.} One year is only 0.105 units of $\tau$. At $k_0=10$ the herd-lion system oscillates with a natural period of about 450 years and forgets a disturbance over about 74. Forcing the carrying capacity by 30\% at periods from one year to several thousand years shows the consequence (Fig.~\ref{fig:m5season}a). The populations act as a low-pass filter, like a heavily damped spring with a damping ratio of 0.7. Annual seasons move lion density by only about $2\times10^{-5}$ and decade-long cycles by about $2\times10^{-3}$. The swing falls a hundredfold for every tenfold rise in forcing frequency, so only climate swings lasting centuries produce large oscillations. \citet{rinaldi1993} showed that seasonal forcing can drive predator-prey communities into chaos, through period doubling or the break-up of quasi-periodic cycles. Here the community's own cycle lasts centuries, so annual seasons are far too fast to interact with it and that route to chaos is unlikely.
+
+\paragraph{Averaging.} Because the seasons are fast, the herds respond to their average effect. Only the crowding term $z^2/k(\tau)$ contains $k$, and the average of $1/(1+\varepsilon\sin\theta)$ over a cycle is $1/\sqrt{1-\varepsilon^2}$. Fast seasons therefore act like a constant $k_{\text{eff}}=k_0\sqrt{1-\varepsilon^2}$, which is lower than the mean. A simulation of herds alone with $\varepsilon=0.6$ gives a mean density of 8.0005 against the predicted 8.0. The folds of M4 depend on $k$, so seasonality lowers the collapse threshold, from 2.60 without seasons to 2.29 for $\pm50\%$ swings (Fig.~\ref{fig:m5season}b). A strongly seasonal savanna tolerates fewer hyenas than an evenly watered one with the same mean rainfall. The lions are hit harder. Their threshold $h_L$ falls from 2.47 to 1.89 for $\pm50\%$ swings, and at $\varepsilon=0.8$ the effective carrying capacity equals $z^*$, so lions cannot persist even without hyenas.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig05_resonance}\caption{Lion response to climate cycles ($\varepsilon=0.3$).}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig05_hup_seasons}\caption{Thresholds under fast seasons.}\end{subfigure}
+\caption{M5 seasons. (a) The herd-lion system is a low-pass filter. The lion swing falls about a hundredfold for every tenfold rise in forcing frequency, so annual and decadal cycles are filtered out. (b) Averaging over fast seasons lowers $k_{\text{eff}}$, and with it the hyena pressure at which herds collapse and, more steeply, the one at which lions are lost.}
+\label{fig:m5season}
+\end{figure}
+
+\paragraph{Droughts.} A total of 120 droughts were simulated at each of two hyena pressures, with depths from 0 to 70\% and durations from 2.4 to 114 years (Fig.~\ref{fig:m5drought}). With few hyenas ($h=1.5$) the Pride Lands survive every drought tested. Only droughts removing 65 to 70\% of the grazing for over a century cost the lions. At $h=2.2$, inside the bistable band of M4, 48 of the 120 droughts tip the herds into permanent collapse. Duration matters as much as depth. Droughts of five years or less never tip the system, even at 70\%, because the herds have no time to fall past the saddle of Fig.~\ref{fig:hyhyst}b. A 20\% drought tips it once it lasts about 75 years, and a 60\% drought after about 10. The hyena pressure sets how much drought the system can absorb.
+
+\paragraph{Drought-triggered control.} The maps suggest a cheaper strategy than permanent hyena control. At $h=2.2$ a 40\% drought lasting 47 years collapses the herds, but cutting hyena pressure to 1.5 only while the drought lasts keeps them on the healthy branch. The lions dip from 0.30 to 0.17 but stay well above the quasi-extinction level, and the full community returns afterwards (Fig.~\ref{fig:m5drought}c). Rainfall records give warning of a developing drought, so this control could be planned rather than improvised.
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig05_drought_h15}\caption{Hyena pressure $h=1.5$.}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\textwidth}\includegraphics[width=\textwidth]{fig05_drought_h22}\caption{Hyena pressure $h=2.2$.}\end{subfigure}
+\par\medskip
+\begin{subfigure}[b]{0.72\textwidth}\includegraphics[width=\textwidth]{fig05_drought_control}\caption{A 40\% drought at $h=2.2$, with and without temporary hyena control.}\end{subfigure}
+\caption{M5 droughts. (a, b) Outcome of each drought by depth and duration. Blue squares mark full recovery, orange herds that recover without their lions, and red permanent collapse. (c) Cutting hyenas to $h=1.5$ only while a 40\% drought lasts prevents the collapse that the 47-year drought otherwise causes. Lions are scaled by 10.}
+\label{fig:m5drought}
+\end{figure}
+
+%-------------------------------------------------------------------- 7
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Interventions.} Table~\ref{tab:interventions} turns the results into recommendations with predicted outcomes.
+
+\begin{table}[tbp]
+\centering
+\small
+\caption{Interventions supported by the models, with predictions.}
+\label{tab:interventions}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}Y>{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+Intervention & Predicted effect & Evidence \\
+\midrule
+Avoid artificial enrichment (water holes, supplementary grazing) & Raising $k$ past $k_H$ turns steady coexistence into boom and bust with near-extinct troughs & M2, Fig.~\ref{fig:rmbif} \\
+Keep lions in prides & Grouping lowers the effective $k$ from about 84 to 16, close to the stable regime & M2, \citet{fryxell2007} \\
+Cap hyena pressure below 2.40 & Avoids collapse in 95\% of ensemble members, if hyena numbers rise slowly & M4, Fig.~\ref{fig:hywarn} \\
+Cap hyena pressure below about 1.1 to keep lions & Lions survive in 95\% of the members in which they are viable & M4, Fig.~\ref{fig:hywarn} \\
+Limit how fast hyena numbers grow & At Scar's speed the lions are lost from $h=1.65$ and the herds collapse from $h=1.8$ & M4, Fig.~\ref{fig:hyrate} \\
+Monitor lions, not herds & Lion numbers fall well before herd numbers do, and recovery times lengthen 11-fold near the threshold & M4, Figs.~\ref{fig:hyfold}, \ref{fig:hywarn} \\
+After a collapse, cut hyena pressure below 1.64 & Herd recovery in 95\% of members. A partial cut to 2.2 achieves nothing & M4, scenarios A and B \\
+Restock herds above the saddle density & Recovery without a full hyena cut & M4, scenario D \\
+Reintroduce lions gradually & A large release re-triggers collapse & M4, scenario E \\
+Allow a larger margin in seasonal savannas & Swings of $\pm50\%$ lower the collapse threshold from 2.60 to 2.29 and the lion threshold from 2.47 to 1.89 & M5, Fig.~\ref{fig:m5season} \\
+Cut hyenas during long droughts & Prevents drought-driven collapse at $h=2.2$, and the full community returns afterwards & M5, Fig.~\ref{fig:m5drought} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Monitoring vs forecast.} Taken together, the results suggest how a reserve might be run. Chaos in M3 means that detailed forecasts of lion numbers fail after about a dozen lion cycles, and the ensembles show that key rates are too uncertain to pin down the system's exact position. Thresholds and their warning signs are robust. The hysteresis loop survives every ensemble member, and critical slowing down appears before both transitions. Managing the Pride Lands is therefore closer to designing a control system with alarm limits than to predicting a trajectory. That means measuring lion density, recovery rates and how fast hyena numbers are changing, comparing them with the threshold bands of Fig.~\ref{fig:hywarn}, and acting early.
+
+\paragraph{Trustworthiness.} The numerical methods were verified against an exact conserved quantity and against each other, so the numerical error is far below the effects reported. The bigger uncertainties are in the models themselves. The ensembles show that predictions depend most on the lions' birth-death surplus $b-d$ and on where the real system sits relative to $k_H$. Chaos in M3 also caps how far ahead any trajectory can be trusted, so its results should be read as statements about attractors and thresholds rather than forecasts. Two results reproduce published ones with the same equations, chaos in the food chain \citep{hastings1991} and the budworm-type fold \citep{ludwig1978}. That checks the code rather than the ecology. The stabilising effect of prides agrees with field data \citep{fryxell2007}, and critical slowing down with general theory \citep{scheffer2009}. The lions' surplus $b-d=0.1$ is a representative value that caps lion growth at about 1\% a year, which is slow for lions. It does not move the equilibria, which depend only on $z^*=d/(b-d)$, but it sets how fast lions respond and so drives the rate-induced tipping of Fig.~\ref{fig:hyrate}.
+
+\paragraph{Limitations and extensions.} The M3 parameters are generic, so chaos is shown to be possible in a savanna food chain rather than proved to exist in one. The Serengeti wildebeest migrate and are limited mainly by dry-season food rather than by predators \citep{mduma1999}, so the models probably overstate how tightly lions control the herds. Humans, who drive much of the lions' decline \citep{bauer2016}, are also left out. Hyena numbers are imposed, not modelled, so one next step is to make hyenas a population that competes with lions. Another, suggested in the brief, is space, with separate Pride Lands and Shadow Lands patches linked by migration so that hyena pressure arises from movement rather than being imposed. Demographic noise would replace the fixed quasi-extinction threshold, and random rather than idealised droughts would turn the maps of Fig.~\ref{fig:m5drought} into probabilities.
+
+%-------------------------------------------------------------------- 8
+\section{Conclusion}
+
+Five models of increasing complexity answer the three questions.
+\begin{itemize}
+\item \textbf{Q1.} Lions and herds coexist stably only between a transcritical bifurcation ($k=z^*$) and a Hopf bifurcation ($k_H=(b+d)/(b-d)$). Enrichment beyond $k_H$ destabilises them, and Serengeti data put real prides just past that edge.
+\item \textbf{Q2.} Adding grass makes the food chain chaotic over a range of enrichment, with $\lambda_1\approx0.007$. Individual trajectories become unpredictable after about a dozen lion cycles, although the attractor's bounds stay predictable.
+\item \textbf{Q3.} Hyena pressure collapses the herds through a fold bifurcation with hysteresis, after first eliminating the lions. Because lions respond slowly, a fast rise in hyenas tips the system well before the equilibrium thresholds. Restoration needs hyena pressure cut below a lower threshold, or herds restocked above a separatrix, followed by a gradual return of lions. Seasons lower both thresholds through their average effect, and long, deep droughts can tip the herds permanently unless hyenas are controlled while they last.
+\end{itemize}
+The circle of life in these models is not self-correcting. Once broken, it has to be deliberately reassembled in the right order.
+
+%-------------------------------------------------------------------- refs
+\small
+\bibliographystyle{plainnat}
+\bibliography{references}
+\normalsize
+
+%-------------------------------------------------------------------- appendix
+\appendix
+\section{Key derivations}
+\label{app:derivations}
+
+\paragraph{Hopf condition in M2.} At $(z^*,l^*)$ the Jacobian of \eqref{eq:rm} is
+\[
+J=\begin{pmatrix}\dfrac{z^*(k-1-2z^*)}{k(1+z^*)} & -\dfrac{z^*}{1+z^*}\\[8pt] \dfrac{b\,l^*}{(1+z^*)^2} & 0\end{pmatrix},
+\qquad \det J=\frac{b\,z^*l^*}{(1+z^*)^3}>0 .
+\]
+Stability is lost when $\operatorname{tr}J=0$, that is $k=1+2z^*=(b+d)/(b-d)$, with frequency $\omega=\sqrt{\det J}$.
+
+\paragraph{Folds and cusp in M4.} For lion-free herds $h_{\text{eq}}(z)=e^2/z+z-e^2/k-z^2/k$. Setting $h_{\text{eq}}'(z)=0$ gives $2z^3-kz^2+e^2k=0$. For $e=1$, solving this for $k$ and substituting into $h_{\text{eq}}$ gives the fold curves in parametric form, $k(z)=2z^3/(z^2-1)$ and $h(z)=(1+z^2)^2/(2z^3)$ for $z>1$. These meet where $k'(z)=0$, at $z=\sqrt3$, giving the cusp at $(h,k)=(8/(3\sqrt3),\,3\sqrt3)$. A general $e$ rescales the result by $z\to ez$, $k\to ek$, $h\to eh$.
+
+\section{Lessons from the numerics}
+\label{app:lessons}
+Three numerical problems found during the work are worth recording, because each would have given plausible but wrong results. The first convergence test of RK4 levelled off at an error of $10^{-6}$ and suggested a second-order method. The cause was the reference solution, which was being read between its own internal steps by interpolation. Computing the reference directly at the end point with 32-digit arithmetic restored the expected slope of 4.01. Second, the first Lyapunov calculation renormalised the tangent vector through an event inside one long integration. The event never fired, the vector underflowed, and the code silently returned $\lambda_1=0$, which looks like a valid answer for a limit cycle. Integrating in explicit chunks of 10 time units and renormalising between them fixed the problem and made the method easier to check. Third, the M2 ensemble was first classified from 3000-unit simulations, which labelled 7 of the 150 members wrongly. Close to a bifurcation a disturbance decays so slowly that a member still spiralling in looks like a cycle, the same critical slowing down that M4 uses as a warning sign. Classifying each member from $z^*$ and $k_H$ removed the problem. In each case a known answer exposed the error, namely the theoretical order, the negative exponent of a steady state and the analytic stability conditions. Every numerical method in this project was tested against such a known case before being trusted.
+
+\section{Notebook map}
+\label{app:notebooks}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Notebook & Contents \\
+\midrule
+\texttt{00\_Solvers} & Euler, RK4 and RKF45 implementations, accuracy, order and cost tests (Fig.~\ref{fig:solvers}) \\
+\texttt{01\_LotkaVolterra} & M1 nondimensionalisation, fixed points, conserved quantity, ensemble (Fig.~\ref{fig:lv}) \\
+\texttt{02\_RosenzweigMacArthur} & M2 bifurcations, Serengeti estimate, ensembles, interactive phase portrait (Figs.~\ref{fig:rmregimes} to \ref{fig:rmens}) \\
+\texttt{03\_FoodChainChaos} & M3 attractor, bifurcation diagram, Lyapunov exponents, divergence, animation (Figs.~\ref{fig:hpatt} to \ref{fig:hpdiv}) \\
+\texttt{04\_HyenaCatastrophe} & M4 folds, cusp, hysteresis, basins, scenarios, rate-induced tipping, early warning, ensemble, animation (Figs.~\ref{fig:hyfold} to \ref{fig:hywarn}) \\
+\texttt{05\_SeasonsDroughts} & M5 time scales, frequency response, averaging, drought maps, drought-triggered control (Figs.~\ref{fig:m5season} and \ref{fig:m5drought}) \\
+\bottomrule
+\end{tabularx}
+
+\end{document}
